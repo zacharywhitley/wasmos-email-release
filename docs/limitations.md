@@ -1,52 +1,43 @@
 # Limitations (v0.1)
 
-I-06 witness. Everything explicitly deferred from the v0.1 release scope.
+I-06 witness. Items explicitly deferred from v0.1 after the final
+hook pass; each has a tracked v0.2 line or is marked as a
+non-blocker.
 
 ## Streaming MIME decode direct from the raw slice
 
-`mail-parser` 0.11 still allocates each decoded body once inside the
-parser before `StreamingParser` copies it to a caller-supplied sink
-(§S2.2 known limitation). Post-parse residency drops to zero — the
-attachment bytes live only where the factory put them — but the
-intra-parse allocation is unavoidable without bypassing
-`mail-parser`'s body decoder. True streaming decode is ADR-012
-follow-on work: a second consumer of the primitive unlocks the ~250
-LOC framing rewrite.
+`mail-parser` 0.11 still allocates each decoded body once inside
+the parser before `StreamingParser` copies it to a caller-supplied
+sink (§S2.2 known limitation). Post-parse residency drops to zero,
+but the intra-parse allocation is unavoidable without bypassing
+`mail-parser`'s body decoder. True streaming decode is a v0.2
+rewrite — ADR-012 pattern, unlocked by a second consumer.
 
-## JMAP `Email/set` (submission + mutation)
+## IMAP CONDSTORE / BODYSTRUCTURE / SORT / THREAD
 
-`wasmos-email-provider-jmap` ships with `Mailbox/get`, `Email/query`,
-and `Email/get` wired end-to-end (`fake_jmap` fixture tests). The
-`Email/set` method for submission + state mutation is deferred to
-v0.2.
+`wasmos-email-provider-imap` ships with `LOGIN` / `LIST` /
+`SELECT` with `UIDVALIDITY` / `UID FETCH` / `UID STORE` / `UID
+MOVE` / `EXPUNGE` / `IDLE` wired end-to-end against:
+- the in-process IMAP server (`in_process_imap` + `idle_and_fault_injection` tests, always on), and
+- live GreenMail / Dovecot (`imap_dovecot_smoke` test, gated by
+  `DOVECOT_PORT`).
 
-## JMAP push over EventSource
+CONDSTORE for efficient incremental sync, BODYSTRUCTURE for
+server-side MIME walking, and SORT/THREAD extensions are v0.2.
 
-Push over the JMAP EventSource channel is deferred.
+## Gmail Pub/Sub push
 
-## Gmail push via Pub/Sub
+`wasmos-email-provider-gmail` wires `users.history.list` polling
+(`watch_changes` in the trait impl); this exercises the same
+reconciliation shape the Pub/Sub path uses. Google Cloud Pub/Sub
+push (`users.watch`) is deferred.
 
-`wasmos-email-provider-gmail` polls `users.messages.list` on an
-interval. The `users.watch` + Google Cloud Pub/Sub push path is
-deferred to v0.2 behind a runtime feature flag.
+## Search ICU tokenizer
 
-## IMAP IDLE + BODYSTRUCTURE
-
-`wasmos-email-provider-imap` ships with LOGIN / LIST / SELECT with
-UIDVALIDITY / UID FETCH / UID STORE / UID MOVE / EXPUNGE wired end-
-to-end against an in-process IMAP server fixture (`in_process_imap`
-tests). Live Dovecot interop runs when `DOVECOT_PORT` is set.
-IDLE push (for mid-session new-message wake), BODYSTRUCTURE
-parsing, CONDSTORE, SORT / THREAD are deferred to v0.2.
-
-## Mid-connection grant revocation hook
-
-R0-10. The substrate currently caches grant decisions valid-until-
-connection-close. IMAP IDLE holds a socket for 29 minutes, so a
-revoked grant may continue to flow events until the natural
-reconnect. `BasicSupervisor` offers `notifier()` so the service
-layer can hand-wake a close on a revocation event; the substrate
-hook itself (`watch_revocation`) is not yet exposed.
+R0-12. FTS5 ships with `unicode61 remove_diacritics 2`. Full ICU
+tokenizer (CJK, Arabic, Hebrew word boundaries) is a v0.2 bundle
+upgrade — requires linking ICU into `libsqlite3-sys`, a
+cross-cutting workspace change.
 
 ## Browser lane for network + object-store
 
@@ -56,54 +47,42 @@ The §3.2 directive permits this restriction: browser deployment
 shall not imply unrestricted TCP. Non-browser targets are
 unaffected.
 
-## Search internationalisation
+## Mid-connection revocation substrate hook
 
-R0-12. FTS5 ships with the `unicode61 remove_diacritics 2`
-tokenizer bundled. ICU tokenizer (full CJK, Arabic, Hebrew word
-boundaries) is deferred; non-Latin scripts still index at the
-character level but phrase search quality is reduced.
+The `BasicSupervisor::revoke()` method **is** wired (sync tests
+witness it), but the substrate-level `watch_revocation` call that
+would feed revocation events into the supervisor is not yet
+exposed by the capability authority. The application-layer
+revocation pathway works today; the substrate hook is a
+downstream change outside the email tree.
 
-## Polyglot (non-Rust) guest components
+## Polyglot component variants — Java
 
-The §29.9 / §35 money test runs four legs end-to-end: Rust (service-
-backed), Python, JS, and Java. The polyglot scripts are
-`wasmos-email-component-indexer/polyglot/{indexer.py, indexer.js,
-Indexer.java}`. They exercise the same canonical event shape and
-emit byte-equivalent `IndexEntry` output.
+The Rust, Python, and JS polyglot legs now run as **real WASI
+Preview 2 components** under wasmtime (see
+`crates/wasmos-email-component-indexer/polyglot/{rust-component,py-indexer.wasm,js-indexer.wasm}`
+and the `polyglot_scenario` tests). The Java leg still runs as a
+subprocess; building a Fiji JVM WASI component requires the
+external Fiji toolchain (R0-19). Policy D6 covers this.
 
-What is deferred: the **component-model bindings** for each
-polyglot language. The Python / JS / Java legs currently run as
-subprocess implementations (shelling out via `python3`, `node`,
-`javac`/`java`), not as WebAssembly components linked into the
-host. The external polyglot SDKs (Mohabi for JS, Sapera for
-Python 3.14, Fiji for Java — R0-18, R0-19) live outside this
-repo; wiring them in as true WASM components is tracked separately
-and does not change the §35 contract that the subprocess legs
-witness.
+## JMAP push via EventSource
 
-## Workspace-wide `rustls` → `ring` provider pin flip
+JMAP `Mailbox/get` + `Email/query` + `Email/get` + `Email/set` +
+`EmailSubmission/set` are all wired (tests in `fake_jmap`). The
+EventSource push channel is a v0.2 add — a long-lived SSE
+connection whose session lifecycle matches the IMAP IDLE path.
 
-D3 landed inside `wasmos-email-transport-tcp` (`ring` CryptoProvider
-pinned locally with `default-features = false`). The wider workspace
-pin flip is deferred to a cross-cutting PR that drops any
-`aws-lc-rs` features on downstream consumers across every crate.
-Running `rg 'aws-lc-rs' --type toml` across the workspace is the
-starting point.
+## Workspace-wide `rustls` → `ring` pin flip
 
-## Nested-message attachment digests
+The email tree is **fully ring-pinned**; see
+`notes/rustls-provider-audit.md`. The workspace-wide sweep of
+unrelated members still pulls `aws-lc-rs` through Cargo.lock
+transitives. That broader change is separate from EMAIL-1.
 
-The `StreamingParser` streams attachment bodies through a
-caller-supplied sink; nested `message/rfc822` parts route through
-the same path but a second consumer of the primitive (archival,
-forensic) may want a distinct code path that preserves the raw
-container bytes end-to-end. Documented here as a known-shape
-extension.
+## Nested-message attachment distinct-path
 
-## FTS5 index rebuild through the service surface
-
-The `search_index_state` table tracks per-mailbox index state, and
-the admin-facing rebuild operation is exposed in the
-`administration.wit` interface. The host-side service dispatcher
-implementation of `rebuild-search-index` is wired to
-`Store::index_fts` iteration; a parallel rebuild that avoids a
-full table lock lands in v0.2.
+A follow-on consumer may want a code path that preserves the raw
+container bytes of a `message/rfc822` sub-part end-to-end for
+archival / forensic use. The current path routes nested messages
+through the normal attachment-streaming sink. Noted as a
+known-shape extension; not a correctness gap.
