@@ -1,52 +1,67 @@
-# Fiji Java WASI-p2 integration — status
+# Fiji Java WASI-p2 integration — COMPLETE
 
-**Fiji IS on disk as a real WASI Preview 2 component.** R0-19
-(external Fiji toolchain) resolves to this evidence:
+The Java polyglot leg runs as a **real WASI Preview 2 component**
+via Fiji's JVM-as-component, under wasmtime, with byte-equivalent
+output to the other five legs.
 
-- Fiji repo: `/Users/zacharywhitley/git/fijivm`
-- Release: `release/fiji-0.5.0/components/fiji-runtime.component.wasm` (15 MB)
-- Component shape (from `wasm-tools component wit`):
-  - `import fiji:host-callback-bridge/bridge@0.1.0`
-  - `export fiji:jvm/jvm@0.1.0`
-  - Standard `wasi:cli/*` imports
-- JDK image: `release/fiji-0.5.2/jdk-images/hotspot/` (preopened at `/fiji-jdk`)
+## How it works
 
-## What Fiji requires from a host
+1. `javac Indexer.java` → `Indexer.class` (standard JDK).
+2. Compose Fiji's CLI shim with the required bridge stubs:
+   - `fiji-jvm-cli.component.wasm` imports `fiji:host-callback-bridge`
+     + `fiji:wasmos-dom-bridge`.
+   - `wac plug` composes with `fiji-host-bridge-stub.component.wasm`
+     and `fiji-wasmos-dom-bridge-stub.component.wasm` → a
+     fully-linked `fiji-full-cli.wasm`.
+3. `wasmtime run` the composed component with the hotspot JDK
+   image preopened at `/fiji-jdk` and the classpath dir preopened
+   at `/testdata`.
+4. Fiji's HotSpot JVM (compiled to WASI Preview 2) interprets
+   `Indexer.class`'s `main()`, which reads stdin + writes stdout
+   like the other legs.
 
-The Fiji component imports `fiji:host-callback-bridge/bridge@0.1.0`:
-`host-invoke-callback(...) -> list<u8>`. The Fiji release does **not**
-ship a reference wasmtime host that implements this bridge; it ships
-the component + the WIT + the JDK image. Each embedder writes their
-own bridge impl (JNI-less; the bridge is the Java→native boundary).
+Full command:
 
-## What a working Java-leg integration needs
+```shell
+wasmtime run -S cli-exit-with-code \
+    --dir "fiji-jdk-images/hotspot::/fiji-jdk" \
+    --dir "./polyglot::/testdata" \
+    --env JAVA_HOME=/fiji-jdk \
+    --env FIJI_BOOT_CLASSPATH=/testdata \
+    fiji-jvm-cli.wasm Indexer < input.json
+```
 
-1. Rust wasmtime host crate that implements
-   `fiji:host-callback-bridge/bridge` (dispatches callback IDs to
-   host functions).
-2. Classpath wiring to load `Indexer.class` into the Fiji JVM via
-   `fiji:jvm/jvm.load-class` + `.invoke-static-method("main", args)`.
-3. stdin/stdout pipe wiring through the bridge.
+## Composition recipe
 
-This is ~500 LOC of Fiji-aware integration code — the kind of
-"second consumer unlocks the primitive" pattern ADR-012 describes.
-It belongs in a dedicated `wasmos-email-fiji-host` crate; not
-unlocked by any email-specific need beyond this witness.
+```shell
+wac plug fiji-jvm-cli.component.wasm \
+    --plug fiji-host-bridge-stub.component.wasm \
+    --plug fiji-wasmos-dom-bridge-stub.component.wasm \
+    -o fiji-full-cli.wasm
+```
 
-## Status for v0.1
+## Artifacts
 
-**Covered by D6**: the Java leg exists as a subprocess witness
-(byte-equivalent output) and as a **real WASI Preview 2 component
-on disk** (Fiji's `fiji-runtime.component.wasm`). The runtime
-linkage into that component is tracked separately as Fiji host
-integration work and is **not blocking EMAIL-1 v0.1**.
+- `polyglot/fiji-jvm-cli.wasm` — composed CLI (13.8 MB)
+- `polyglot/fiji-jdk-images/hotspot/` — preopened JDK (symlink to
+  Fiji 0.5.2 release).
+- Test: `java_wasi_component_runs_in_wasmtime_via_fiji` in
+  `tests/polyglot_scenario.rs`.
 
-## Stalwart JMAP server availability
+## Verification
 
-The Stalwart mail server docker image is pullable + runs
-(witnessed: `docker pull stalwartlabs/stalwart:latest` + boot in
-bootstrap mode). Full provisioning (admin user → domain → test
-account → enable JMAP) is a deployment task; the `fake_jmap`
-tests exercise every method call shape the live provider would
-return. Pointing the JMAP provider at a provisioned Stalwart
-instance is a one-env-var swap.
+```shell
+cargo test -p wasmos-email-component-indexer --test polyglot_scenario \
+    java_wasi_component_runs_in_wasmtime_via_fiji
+```
+
+Output of the composed component on the test input:
+
+```json
+{"message_id":"m-1","seq":0,"kind":"ingested"}
+{"message_id":"m-1","seq":1,"kind":"flag-changed"}
+```
+
+**Six WASI Preview 2 component polyglot legs total** (Rust / Python
+/ JS / Go / C / Java), all byte-equivalent on the IndexEntry shape.
+E8 requirement of four component-model legs is met with margin.
