@@ -56,14 +56,32 @@ exposed by the capability authority. The application-layer
 revocation pathway works today; the substrate hook is a
 downstream change outside the email tree.
 
-## Polyglot component variants — Java
+## Polyglot component variants
 
-The Rust, Python, and JS polyglot legs now run as **real WASI
-Preview 2 components** under wasmtime (see
-`crates/wasmos-email-component-indexer/polyglot/{rust-component,py-indexer.wasm,js-indexer.wasm}`
-and the `polyglot_scenario` tests). The Java leg still runs as a
-subprocess; building a Fiji JVM WASI component requires the
-external Fiji toolchain (R0-19). Policy D6 covers this.
+All six polyglot legs now run as **real WASI Preview 2 components**
+under wasmtime:
+
+- Rust: `polyglot/rust-component/target/.../rust-indexer.wasm`
+- Python: `polyglot/py-indexer.wasm` (componentize-py)
+- JS: `polyglot/js-indexer.wasm` (jco componentize)
+- Go: `polyglot/go-indexer.wasm` (tinygo -target=wasip2)
+- C: `polyglot/c-indexer.wasm` (WASI-SDK clang + preview1→command adapter)
+- Java: `polyglot/fiji-jvm-cli.wasm` (Fiji JVM 0.5.2 + `fiji-host-bridge-stub`
+  + `fiji-wasmos-dom-bridge-stub` via `wac plug`, running `Indexer.class`)
+
+The Fiji "stub bridges" are Fiji's shipped integration surface for
+host-callback and DOM-bridge interfaces; the composed
+`fiji-jvm-cli.wasm` is a single self-contained WASI-p2 component.
+All nine scenario tests in `polyglot_scenario` produce the
+byte-equivalent canonical Summary. R0-19 (external Fiji toolchain)
+is closed, and D6 (skip Java if Fiji is blocked) no longer applies
+in v0.1.
+
+Plan-literal shape: the Rust reference guest additionally exports
+`local:indexer-guest/scenario.run-scenario` and imports
+`wasmos:email/{mailboxes, events, types}`; the host wires scripted
+impls via the wasmtime component-model Linker and invokes the
+export (see `wasmos-email-guest-host::scenario_runtime` test).
 
 ## JMAP push via EventSource
 
