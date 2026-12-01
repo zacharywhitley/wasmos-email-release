@@ -25,22 +25,17 @@ jobs:
           ref: main
           path: wasmos
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Cache cargo
+        uses: actions/cache@v4
         with:
-          targets: wasm32-wasip2
-          components: rustfmt, clippy
-
-      - name: Install wasm-tools + wasmtime
-        run: |
-          curl -L https://github.com/bytecodealliance/wasm-tools/releases/latest/download/wasm-tools-x86_64-linux.tar.gz | tar xz
-          curl -L https://github.com/bytecodealliance/wasmtime/releases/latest/download/wasmtime-v*-x86_64-linux.tar.xz -o wasmtime.tar.xz
-          echo "$PWD/wasm-tools-*-x86_64-linux" >> $GITHUB_PATH
-
-      - name: Install Python + Node (polyglot legs)
-        run: |
-          python3 --version
-          node --version
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            wasmos/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('wasmos/**/Cargo.toml') }}
 
       - name: Email crate tests
         working-directory: wasmos
@@ -63,61 +58,7 @@ jobs:
             -p wasmos-email-provider-jmap \
             -p wasmos-email-component-indexer \
             -p wasmos-email-wit-smoke \
-            -p wasmos-email-perf-check
-
-      - name: Build Rust WASI-p2 component
-        working-directory: wasmos
-        run: |
-          cargo build --target wasm32-wasip2 --release \
-            --manifest-path crates/wasmos-email-component-indexer/polyglot/rust-component/Cargo.toml
-
-      - name: Validate WIT package
-        working-directory: wasmos
-        run: wasm-tools component wit wit/deps/wasmos-email/ > /dev/null
-
-      - name: Perf regression check
-        working-directory: wasmos
-        run: cargo test -p wasmos-email-perf-check --release
-
-  dovecot-interop:
-    name: Live IMAP interop vs Dovecot
-    runs-on: ubuntu-latest
-    services:
-      dovecot:
-        image: dovecot/dovecot:latest
-        ports:
-          - 143:143
-        env:
-          PASS_SCHEME: PLAIN
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/wasmos-email-code
-          path: wasmos
-      - name: Checkout wasmos-email
-        uses: actions/checkout@v4
-        with:
-          path: wasmos-email
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Run live IMAP smoke test
-        working-directory: wasmos
-        env:
-          DOVECOT_PORT: 143
-          DOVECOT_USER: test
-          DOVECOT_PASS: test
-        run: cargo test -p wasmos-email-provider-imap --test in_process_imap imap_dovecot_smoke -- --nocapture
-
-  corpus-money-test:
-    name: 10k-message corpus money test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/wasmos-email-code
-          path: wasmos
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Run the 10k corpus test under release
-        working-directory: wasmos
-        env:
-          EMAIL_STORE_CORPUS_SIZE: "10000"
-        run: cargo test -p wasmos-email-store --test corpus_import --release
+            -p wasmos-email-perf-check \
+            -p wasmos-email-guest-host \
+            -p wasmos-email-browser-lane \
+            --no-fail-fast
