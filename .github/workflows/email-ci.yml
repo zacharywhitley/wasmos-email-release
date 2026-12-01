@@ -21,7 +21,8 @@ jobs:
       - name: Checkout wasmos code repo
         uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/wasmos
+          repository: ${{ github.repository_owner }}/wasmos-email-code
+          ref: main
           path: wasmos
 
       - name: Install Rust toolchain
@@ -91,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/wasmos
+          repository: ${{ github.repository_owner }}/wasmos-email-code
           path: wasmos
       - name: Checkout wasmos-email
         uses: actions/checkout@v4
@@ -112,7 +113,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/wasmos
+          repository: ${{ github.repository_owner }}/wasmos-email-code
           path: wasmos
       - uses: dtolnay/rust-toolchain@stable
       - name: Run the 10k corpus test under release
