@@ -1,0 +1,35 @@
+# Perf regression thresholds. The CI check compares the current
+# run against these baselines; a delta >25% fails. Values are
+# wall-clock milliseconds unless noted. Baselines captured 2026-12-01
+# on dev hardware; replace per deployment target.
+
+[limits]
+# Regression threshold percent (e.g., 25 = 25% slower than baseline fails).
+max_regression_pct = 25
+
+[e1_mime]
+plaintext_parse_ms = 1
+multipart_mixed_10kb_ms = 2
+streaming_attachment_300kb_ms = 5
+plaintext_build_ms = 1
+multipart_alternative_build_ms = 1
+
+[e2_store]
+import_500_messages_ms = 500
+import_10k_messages_ms = 10000
+sqlite_size_per_message_bytes = 1024
+fts_match_invoice_ms = 2
+
+[e4_provider]
+local_fetch_window_100_ms = 1
+mock_imap_fetch_window_100_ms = 1
+contract_suite_total_ms = 5
+
+[e5_events]
+publish_subscribe_ack_ms = 1
+replay_1000_events_ms = 5
+
+[e6_submission]
+draft_finalize_plain_ms = 1
+submission_attempt_ms = 1
+r03_dedup_check_ms = 1
